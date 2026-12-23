@@ -63,8 +63,8 @@ const EMPTY_APPLICANT_INFO: EphemeralApplicantInfo = {
 
 const VISION_MODE_OPTIONS: { mode: VisionMode; label: string }[] = [
   { mode: 'default', label: '기본' },
-  { mode: 'presbyopia', label: '노안' },
-  { mode: 'lowVision', label: '저시력' },
+  { mode: 'presbyopia', label: '큰글씨' },
+  { mode: 'lowVision', label: '고대비' },
 ];
 
 function resolveRequiredDocuments(
