@@ -787,13 +787,13 @@ export function App() {
       <header className="print:hidden sticky top-0 z-30 w-full box-border flex flex-wrap items-center justify-between gap-2 pl-6 pr-6 sm:pl-10 sm:pr-10 py-4">
         <button
           type="button"
-          onClick={() => setDemoModalOpen(true)}
+          onClick={handleResetToIdle}
           className={`text-[14px] font-bold tracking-tight whitespace-nowrap transition-colors cursor-pointer ${
             isLowVision
               ? 'text-yellow-400 hover:text-yellow-300'
               : 'text-slate-400 hover:text-slate-600'
           }`}
-          title="클릭하여 시연 메뉴 및 API 설정 열기"
+          title="첫 화면으로 돌아가기"
         >
           민원 EASY
         </button>
