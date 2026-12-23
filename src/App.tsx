@@ -962,7 +962,7 @@ export function App() {
                     isLowVision ? 'text-[#FACC15]' : 'text-slate-900'
                   }`}
                 >
-                  마이크 없이 바로 접수 (자주 찾는 민원)
+                  자주 찾는 민원
                 </h2>
                 <p
                   className={`text-sm ${
