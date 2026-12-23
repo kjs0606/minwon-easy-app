@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   ChevronRight,
+  HelpCircle,
   Loader2,
   Mic,
   MicOff,
@@ -12,7 +13,9 @@ import {
 import { KioskDemoModal } from './components/KioskDemoModal';
 import { StatusModal } from './components/StatusModal';
 import { ApplicantInfoModal } from './components/ApplicantInfoModal';
+import { MyComplaintsOverview } from './components/MyComplaintsOverview';
 import { PrintableOfficialForm } from './components/PrintableOfficialForm';
+import { WelcomeGuideModal } from './components/WelcomeGuideModal';
 import {
   CORE_COMPLAINTS_CATALOG,
   QUICK_ACCESS_COMPLAINTS,
@@ -26,11 +29,13 @@ import {
   isSubstantiveUtterance,
 } from './services/geminiService';
 import {
-  deriveOrGeneratePinLast4,
+  advanceUserComplaintStep,
   formatKoreanDateTime,
   generateReceiptId,
+  generateUserLookupKey,
   purgeLegacyComplaintStorage,
-  saveMinimalRecord,
+  resolveLookupPin4,
+  saveUserComplaintRecord,
 } from './utils/storage';
 import type {
   BenefitDataSource,
@@ -38,20 +43,23 @@ import type {
   ChatMessage,
   ComplaintDocument,
   EphemeralApplicantInfo,
-  MinimalComplaintRecord,
   RequiredDocumentGuide,
+  UserComplaintRecord,
   VisionMode,
 } from './types/complaint';
 
-type KioskStep = 'idle' | 'listening' | 'summary' | 'complete';
+type KioskStep = 'idle' | 'listening' | 'summary' | 'complete' | 'overview';
 
 const COMPLETE_AUTO_RETURN_SECONDS = 10;
+const INACTIVITY_AUTO_RESET_SECONDS = 60;
+const WELCOME_GUIDE_DISMISSED_KEY = 'minwon_easy_welcome_guide_dismissed';
 
 const EMPTY_APPLICANT_INFO: EphemeralApplicantInfo = {
   name: '',
   rrnFront: '',
   rrnBack: '',
   phone: '',
+  lookupPin: '',
 };
 
 const VISION_MODE_OPTIONS: { mode: VisionMode; label: string }[] = [
@@ -60,9 +68,6 @@ const VISION_MODE_OPTIONS: { mode: VisionMode; label: string }[] = [
   { mode: 'lowVision', label: '저시력' },
 ];
 
-/**
- * Gemini가 requiredDocuments를 비워 보냈을 때 civilServiceData.json 기준으로 보완
- */
 function resolveRequiredDocuments(
   fromAi: RequiredDocumentGuide[],
   department: string,
@@ -120,12 +125,19 @@ export function App() {
   const [step, setStep] = useState<KioskStep>('idle');
   const [visionMode, setVisionMode] = useState<VisionMode>('default');
 
-  // 숨김 및 인적사항 모달 상태
+  // 모달 상태
+  const [welcomeGuideOpen, setWelcomeGuideOpen] = useState<boolean>(() => {
+    try {
+      return sessionStorage.getItem(WELCOME_GUIDE_DISMISSED_KEY) !== '1';
+    } catch {
+      return true;
+    }
+  });
   const [demoModalOpen, setDemoModalOpen] = useState(false);
   const [statusModalOpen, setStatusModalOpen] = useState(false);
   const [applicantModalOpen, setApplicantModalOpen] = useState(false);
   const [hasApiKey, setHasApiKey] = useState<boolean>(() =>
-    isAiAvailable(),
+    Boolean(isAiAvailable()),
   );
 
   // 대화 및 분석 상태 (자막형 UI)
@@ -155,30 +167,35 @@ export function App() {
     useState<BenefitDataSource>('local');
   const [completedReceiptNumber, setCompletedReceiptNumber] =
     useState<string>('');
-  const [completedPinLast4, setCompletedPinLast4] = useState<string>('');
-  const [completedPinAutoIssued, setCompletedPinAutoIssued] = useState(false);
+  const [completedHasLookupKey, setCompletedHasLookupKey] = useState(false);
   const [countdown, setCountdown] = useState<number>(
     COMPLETE_AUTO_RETURN_SECONDS,
   );
 
-  // A4 인쇄 전용 페이로드 (applicantInfo와 confirmationPin은 인쇄 직후 즉시 빈 문자열로 초기화)
+  // '내 민원 오버뷰' 인증 상태 (조회 종료 또는 60초 미사용 시 즉시 초기화)
+  const [overviewUserKey, setOverviewUserKey] = useState<string>('');
+  const [overviewRecords, setOverviewRecords] = useState<UserComplaintRecord[]>(
+    [],
+  );
+  const [inactivitySecondsLeft, setInactivitySecondsLeft] = useState<number>(
+    INACTIVITY_AUTO_RESET_SECONDS,
+  );
+
+  // A4 인쇄 전용 페이로드 (applicantInfo는 인쇄 직후 즉시 빈 문자열로 초기화)
   const [printPayload, setPrintPayload] = useState<{
     document: ComplaintDocument | null;
     benefits: BenefitItem[];
     requiredDocuments: RequiredDocumentGuide[];
     applicantInfo: EphemeralApplicantInfo;
-    confirmationPin: string;
     benefitSource: BenefitDataSource;
   }>({
     document: null,
     benefits: [],
     requiredDocuments: [],
     applicantInfo: EMPTY_APPLICANT_INFO,
-    confirmationPin: '',
     benefitSource: 'local',
   });
 
-  // 앱 시작 시 구버전(상세 본문 저장) localStorage가 있다면 즉시 제거
   useEffect(() => {
     purgeLegacyComplaintStorage();
   }, []);
@@ -211,7 +228,7 @@ export function App() {
   }, [visionMode]);
 
   const refreshApiKeyState = useCallback(() => {
-    const valid = isAiAvailable();
+    const valid = Boolean(isAiAvailable());
     setHasApiKey(valid);
     if (valid) {
       setNeedsApiKeyError(false);
@@ -361,7 +378,6 @@ export function App() {
     stopListeningRef.current = stopListening;
   }, [speak, stopSpeaking, stopListening]);
 
-  // 시력 모드 전환 핸들러 (저시력 전환 시 TTS 안내)
   const handleSelectVisionMode = (nextMode: VisionMode) => {
     setVisionMode(nextMode);
     if (nextMode === 'lowVision') {
@@ -369,38 +385,65 @@ export function App() {
     }
   };
 
-  // 처음으로 완전 초기화 (모든 세션 상태 및 개인정보 즉시 초기화)
+  const handleCloseWelcomeGuide = useCallback(() => {
+    setWelcomeGuideOpen(false);
+    try {
+      sessionStorage.setItem(WELCOME_GUIDE_DISMISSED_KEY, '1');
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  // 처음으로 완전 초기화 (오버뷰 상태, 세션, 모든 개인정보 즉시 초기화)
+  const resetToIdle = useCallback(
+    (options?: { reopenWelcomeGuide?: boolean }) => {
+      stopListeningRef.current();
+      stopSpeakingRef.current();
+      clearMicError();
+      setApplicantModalOpen(false);
+      setStatusModalOpen(false);
+      setStep('idle');
+      setConversation([]);
+      conversationRef.current = [];
+      setCurrentSubtitle('편하게 말씀해 주세요.');
+      setActiveQuickCard(null);
+      setAiQuickReplies([]);
+      setErrorText(null);
+      setNeedsApiKeyError(false);
+      setDraftDocument(null);
+      setDraftCategory('일반민원');
+      setRequiredDocuments([]);
+      setRecommendedBenefits([]);
+      setBenefitSource('local');
+      setCompletedReceiptNumber('');
+      setCompletedHasLookupKey(false);
+      setOverviewUserKey('');
+      setOverviewRecords([]);
+      setPrintPayload({
+        document: null,
+        benefits: [],
+        requiredDocuments: [],
+        applicantInfo: EMPTY_APPLICANT_INFO,
+        benefitSource: 'local',
+      });
+      setCountdown(COMPLETE_AUTO_RETURN_SECONDS);
+      setInactivitySecondsLeft(INACTIVITY_AUTO_RESET_SECONDS);
+
+      if (options?.reopenWelcomeGuide) {
+        try {
+          sessionStorage.removeItem(WELCOME_GUIDE_DISMISSED_KEY);
+        } catch {
+          // ignore storage errors
+        }
+        setWelcomeGuideOpen(true);
+      }
+    },
+    [clearMicError],
+  );
+
   const handleResetToIdle = useCallback(() => {
-    stopListeningRef.current();
-    stopSpeakingRef.current();
-    clearMicError();
-    setApplicantModalOpen(false);
-    setStep('idle');
-    setConversation([]);
-    conversationRef.current = [];
-    setCurrentSubtitle('편하게 말씀해 주세요.');
-    setActiveQuickCard(null);
-    setAiQuickReplies([]);
-    setErrorText(null);
-    setNeedsApiKeyError(false);
-    setDraftDocument(null);
-    setDraftCategory('일반민원');
-    setRequiredDocuments([]);
-    setRecommendedBenefits([]);
-    setBenefitSource('local');
-    setCompletedReceiptNumber('');
-    setCompletedPinLast4('');
-    setCompletedPinAutoIssued(false);
-    setPrintPayload({
-      document: null,
-      benefits: [],
-      requiredDocuments: [],
-      applicantInfo: EMPTY_APPLICANT_INFO,
-      confirmationPin: '',
-      benefitSource: 'local',
-    });
-    setCountdown(COMPLETE_AUTO_RETURN_SECONDS);
-  }, [clearMicError]);
+    resetToIdle();
+  }, [resetToIdle]);
 
   // 4단계 완료 화면: 10초 카운트다운 후 자동 1단계 복귀
   useEffect(() => {
@@ -408,20 +451,66 @@ export function App() {
 
     setCountdown(COMPLETE_AUTO_RETURN_SECONDS);
     const intervalId = window.setInterval(() => {
-      setCountdown((prev) => {
-        if (prev <= 1) {
-          window.clearInterval(intervalId);
-          handleResetToIdle();
-          return COMPLETE_AUTO_RETURN_SECONDS;
-        }
-        return prev - 1;
-      });
+      setCountdown((prev) => (prev > 0 ? prev - 1 : 0));
     }, 1000);
 
     return () => {
       window.clearInterval(intervalId);
     };
-  }, [step, handleResetToIdle]);
+  }, [step]);
+
+  useEffect(() => {
+    if (step === 'complete' && countdown === 0) {
+      handleResetToIdle();
+    }
+  }, [step, countdown, handleResetToIdle]);
+
+  // 60초 미사용 자동 초기화 타이머 (오버뷰 화면 포함, idle 및 complete 제외 모든 활성 세션에 동작)
+  const shouldTrackInactivity =
+    step === 'overview' ||
+    step === 'listening' ||
+    step === 'summary' ||
+    statusModalOpen ||
+    applicantModalOpen;
+
+  useEffect(() => {
+    if (!shouldTrackInactivity) {
+      setInactivitySecondsLeft(INACTIVITY_AUTO_RESET_SECONDS);
+      return;
+    }
+
+    setInactivitySecondsLeft(INACTIVITY_AUTO_RESET_SECONDS);
+
+    const resetTimer = () => {
+      setInactivitySecondsLeft(INACTIVITY_AUTO_RESET_SECONDS);
+    };
+
+    const events: Array<keyof WindowEventMap> = [
+      'pointerdown',
+      'keydown',
+      'touchstart',
+      'scroll',
+      'wheel',
+    ];
+    events.forEach((evt) =>
+      window.addEventListener(evt, resetTimer, { passive: true }),
+    );
+
+    const intervalId = window.setInterval(() => {
+      setInactivitySecondsLeft((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+
+    return () => {
+      events.forEach((evt) => window.removeEventListener(evt, resetTimer));
+      window.clearInterval(intervalId);
+    };
+  }, [shouldTrackInactivity, step]);
+
+  useEffect(() => {
+    if (shouldTrackInactivity && inactivitySecondsLeft === 0) {
+      resetToIdle({ reopenWelcomeGuide: true });
+    }
+  }, [shouldTrackInactivity, inactivitySecondsLeft, resetToIdle]);
 
   // 1단계 거대 마이크 버튼 클릭
   const handleStartFromIdle = () => {
@@ -435,7 +524,7 @@ export function App() {
     startListening();
   };
 
-  // 1단계 자주 찾는 민원 카드 클릭 (마이크 없이 바로 2단계 질문·간편 선택 진입)
+  // 1단계 자주 찾는 민원 카드 클릭
   const handleSelectQuickCard = (card: QuickAccessComplaintCard) => {
     stopListening();
     stopSpeaking();
@@ -468,7 +557,7 @@ export function App() {
     speak(`${card.displayTitle}. ${card.subtitleQuestion}`, true);
   };
 
-  // 2단계 간편 선택 버튼 클릭 (마이크 없이 즉시 3단계 요약 생성)
+  // 2단계 간편 선택 버튼 클릭
   const handleSelectQuickChoice = (choiceText: string) => {
     const selectedCategory = activeQuickCard?.category;
     const isCardChoice = Boolean(activeQuickCard);
@@ -477,46 +566,63 @@ export function App() {
     void handleUtterance(choiceText, isCardChoice, selectedCategory);
   };
 
-  // 3단계 [서류 출력 및 접수하기] 클릭 -> 신청인 인적사항 입력 모달 열기
+  // 3단계 [서류 출력 및 접수하기] -> 신청인 정보 입력 모달 열기
   const handleOpenApplicantModal = () => {
     if (!draftDocument) return;
     setApplicantModalOpen(true);
   };
 
   // 인적사항 입력 완료 또는 수기 건너뛰기 후:
-  // 1) localStorage에 최소 6개 필드만 저장 (민감 정보 절대 미저장)
-  // 2) 일회성 메모리로 A4 출력
-  // 3) 인쇄 직후 개인정보 상태 즉시 초기화 후 4단계 완료 화면 전환
-  const executeSubmitAndPrint = (ephemeralApplicant: EphemeralApplicantInfo) => {
+  // 1) 성명 + 생년월일 6자리 + 비밀번호 4자리(미입력 시 연락처 뒤 4자리)를 SHA-256 단방향 해시(userKey) 변환
+  // 2) localStorage에 원본 개인정보 없이 userKey + 민원 요약만 저장
+  // 3) 일회성 메모리로 A4 출력 후 즉시 개인정보 상태 초기화 -> 4단계 완료 화면 전환
+  const executeSubmitAndPrint = async (
+    ephemeralApplicant: EphemeralApplicantInfo,
+  ) => {
     if (!draftDocument) return;
 
     const nowFormatted = formatKoreanDateTime(new Date());
-    const { pinLast4, isAutoGenerated } = deriveOrGeneratePinLast4(
+    const resolvedPin4 = resolveLookupPin4(
+      ephemeralApplicant.lookupPin,
       ephemeralApplicant.phone,
     );
+    let userKey = '';
+    try {
+      userKey = await generateUserLookupKey(
+        ephemeralApplicant.name,
+        ephemeralApplicant.rrnFront,
+        resolvedPin4,
+      );
+    } catch {
+      userKey = '';
+    }
 
-    const minimalRecord: MinimalComplaintRecord = {
-      receiptId: draftDocument.receiptNumber,
-      pinLast4,
-      category:
-        draftCategory ||
-        inferComplaintCategory(draftDocument.department, draftDocument.title),
-      department: draftDocument.department,
-      createdAt: nowFormatted,
-      statusStep: 1,
-    };
-
-    // 데이터 최소화: 오직 6개 추적 필드만 저장
-    saveMinimalRecord(minimalRecord);
+    if (userKey) {
+      const record: UserComplaintRecord = {
+        userKey,
+        receiptId: draftDocument.receiptNumber,
+        category:
+          draftCategory ||
+          inferComplaintCategory(draftDocument.department, draftDocument.title),
+        title: draftDocument.title,
+        department: draftDocument.department,
+        createdAt: nowFormatted,
+        statusStep: 1,
+        benefitsSummary: recommendedBenefits
+          .map((b) => b.name)
+          .filter(Boolean)
+          .slice(0, 3),
+      };
+      saveUserComplaintRecord(record);
+    }
 
     const docForPrint: ComplaintDocument = {
       ...draftDocument,
       submittedAt: nowFormatted,
     };
 
-    setCompletedReceiptNumber(minimalRecord.receiptId);
-    setCompletedPinLast4(pinLast4);
-    setCompletedPinAutoIssued(isAutoGenerated);
+    setCompletedReceiptNumber(docForPrint.receiptNumber);
+    setCompletedHasLookupKey(Boolean(userKey));
     setApplicantModalOpen(false);
 
     // 인쇄 직전 메모리에만 일시적으로 인적사항 반영
@@ -529,8 +635,8 @@ export function App() {
         rrnFront: ephemeralApplicant.rrnFront,
         rrnBack: ephemeralApplicant.rrnBack,
         phone: ephemeralApplicant.phone,
+        lookupPin: '',
       },
-      confirmationPin: pinLast4,
       benefitSource,
     });
 
@@ -538,7 +644,6 @@ export function App() {
       setPrintPayload((prev) => ({
         ...prev,
         applicantInfo: EMPTY_APPLICANT_INFO,
-        confirmationPin: '',
       }));
     };
 
@@ -554,10 +659,63 @@ export function App() {
       window.removeEventListener('afterprint', handleAfterPrint);
       setStep('complete');
       speak(
-        `접수가 완료되었습니다. 접수번호는 ${minimalRecord.receiptId}입니다. 아래에서 출력된 서류를 챙겨주세요.`,
+        `접수가 완료되었습니다. 접수번호는 ${docForPrint.receiptNumber}입니다. 아래에서 출력된 서류를 챙겨주세요.`,
         true,
       );
     }, 150);
+  };
+
+  // 조회 로그인 성공 -> '내 민원 오버뷰' 화면 진입
+  const handleOverviewAuthenticated = (
+    userKey: string,
+    records: UserComplaintRecord[],
+  ) => {
+    setStatusModalOpen(false);
+    setOverviewUserKey(userKey);
+    setOverviewRecords(records);
+    setStep('overview');
+    speak(`총 ${records.length}건의 민원 기록을 불러왔습니다.`, true);
+  };
+
+  // 오버뷰 상세 모달 내 [시연용: 다음 처리 단계로 변경]
+  const handleAdvanceOverviewStep = (receiptId: string) => {
+    if (!overviewUserKey) return;
+    const updated = advanceUserComplaintStep(receiptId, overviewUserKey);
+    setOverviewRecords(updated);
+  };
+
+  // 오버뷰 카드 내 [서류 재출력] (개인정보 원본 미저장 원칙 준수 -> 수기 작성용 빈칸으로 출력)
+  const handleReprintFromOverview = (record: UserComplaintRecord) => {
+    const reprintDoc: ComplaintDocument = {
+      receiptNumber: record.receiptId,
+      title: record.title,
+      department: record.department,
+      location: '관할 행정복지센터 접수 확인본',
+      content: `접수번호 ${record.receiptId}(${record.category})로 정상 접수된 민원 확인서입니다.\n담당 부서(${record.department})에서 접수 내용에 따라 순차적으로 처리하고 있습니다.`,
+      submittedAt: record.createdAt,
+    };
+
+    const reprintBenefits: BenefitItem[] = record.benefitsSummary.map(
+      (benefitName) => ({
+        name: benefitName,
+        eligibility: '확인필요',
+        summary: '해당 민원과 연계된 추천 공공 지원 혜택입니다.',
+        requiredDocuments: ['신분증'],
+        contactOrg: record.department,
+      }),
+    );
+
+    setPrintPayload({
+      document: reprintDoc,
+      benefits: reprintBenefits,
+      requiredDocuments: [],
+      applicantInfo: EMPTY_APPLICANT_INFO,
+      benefitSource: 'local',
+    });
+
+    window.setTimeout(() => {
+      window.print();
+    }, 120);
   };
 
   // 시력 모드별 스타일 토큰
@@ -645,7 +803,7 @@ export function App() {
           : 'bg-[#F8FAFC] text-slate-900'
       } ${bodyTextMotionClass}`}
     >
-      {/* 상단 최소 유틸리티 바: 우측 패딩(pr-6 sm:pr-10) 및 고정 크기 전환기로 어떤 모드에서도 잘림 방지 */}
+      {/* 상단 최소 유틸리티 바 */}
       <header className="print:hidden sticky top-0 z-30 w-full box-border flex flex-wrap items-center justify-between gap-2 pl-6 pr-6 sm:pl-10 sm:pr-10 py-4">
         <button
           type="button"
@@ -661,7 +819,20 @@ export function App() {
         </button>
 
         <div className="flex items-center gap-2 shrink-0 ml-auto">
-          {/* 3단계 시력 맞춤 모드 전환 버튼 ([기본] [노안] [저시력]) - 고정 px 크기로 우측 잘림 방지 */}
+          <button
+            type="button"
+            onClick={() => setWelcomeGuideOpen(true)}
+            className={`inline-flex items-center gap-[5px] rounded-xl px-[11px] sm:px-[13px] py-[7px] text-[13px] sm:text-[14px] leading-none font-extrabold whitespace-nowrap transition-colors cursor-pointer shrink-0 ${
+              isLowVision
+                ? 'bg-[#111111] border-2 border-yellow-400 text-[#FACC15] hover:bg-[#FACC15] hover:text-black'
+                : 'bg-white border border-slate-200 text-slate-600 hover:border-[#1D4ED8] hover:text-[#1D4ED8] shadow-2xs'
+            }`}
+            aria-label="민원 EASY 지원 기능 이용 안내 다시 보기"
+          >
+            <HelpCircle className="w-[15px] h-[15px] shrink-0" />
+            <span>이용 안내</span>
+          </button>
+
           <div
             role="group"
             aria-label="시력 맞춤 화면 모드 선택"
@@ -695,7 +866,6 @@ export function App() {
             })}
           </div>
 
-          {/* 우측 상단 흐린 톱니바퀴 아이콘 */}
           <button
             type="button"
             onClick={() => setDemoModalOpen(true)}
@@ -720,12 +890,15 @@ export function App() {
         </div>
       </header>
 
-      {/* 메인 4단계 풀스크린 키오스크 영역 */}
-      <main className="print:hidden flex-1 flex flex-col items-center justify-center px-6 sm:px-10 pt-4 pb-16">
+      {/* 메인 화면 영역 */}
+      <main
+        className={`print:hidden flex-1 flex flex-col items-center px-6 sm:px-10 pt-4 pb-16 ${
+          step === 'overview' ? 'justify-start pt-6' : 'justify-center'
+        }`}
+      >
         {/* ================= 1단계: 대기 및 말하기 (idle) ================= */}
         {step === 'idle' && (
           <div className="w-full max-w-5xl flex flex-col items-center gap-12 sm:gap-16">
-            {/* 상단 핵심 음성 접수 영역 */}
             <section
               aria-label="음성 민원 대기 화면"
               className="w-full max-w-3xl flex flex-col items-center text-center gap-10 sm:gap-12 pt-4 sm:pt-8"
@@ -738,7 +911,6 @@ export function App() {
                 어떤 도움이 필요하신가요?
               </h1>
 
-              {/* 중앙 거대 원형 마이크 버튼 1개 */}
               <div className="relative flex items-center justify-center">
                 <span
                   className={`absolute rounded-full animate-mic-ripple pointer-events-none ${
@@ -764,7 +936,6 @@ export function App() {
                 </button>
               </div>
 
-              {/* 보안 개선: 건수 표기 없이 '민원 진행상태 조회' 버튼만 표시 */}
               <button
                 type="button"
                 onClick={() => setStatusModalOpen(true)}
@@ -1045,7 +1216,6 @@ export function App() {
                     담당 부서
                   </span>
 
-                  {/* 데이터 출처 미니멀 배지 (저시력 고대비 모드 대응) */}
                   <span
                     className={`inline-flex items-center rounded-full px-3 py-1 text-xs font-extrabold whitespace-nowrap ${
                       benefitSource === 'gov24'
@@ -1175,61 +1345,26 @@ export function App() {
 
             <div className="space-y-4">
               <div
-                className={`inline-flex flex-col sm:flex-row items-center justify-center gap-5 sm:gap-8 rounded-2xl px-8 py-5 ${
+                className={`inline-flex flex-col items-center gap-1 rounded-2xl px-8 py-5 ${
                   isLowVision
                     ? 'bg-[#111111] border-2 border-yellow-400'
                     : 'bg-white border border-slate-200 shadow-2xs'
                 }`}
               >
-                <div className="flex flex-col items-center gap-1">
-                  <span
-                    className={`text-sm font-bold ${
-                      isLowVision ? 'text-yellow-300' : 'text-slate-500'
-                    }`}
-                  >
-                    접수번호
-                  </span>
-                  <span
-                    className={`text-3xl sm:text-4xl font-extrabold tracking-wider font-mono ${
-                      isLowVision ? 'text-[#FACC15]' : 'text-[#1D4ED8]'
-                    }`}
-                  >
-                    {completedReceiptNumber}
-                  </span>
-                </div>
-
-                <div
-                  className={`hidden sm:block w-px h-12 ${
-                    isLowVision ? 'bg-yellow-400/50' : 'bg-slate-200'
+                <span
+                  className={`text-sm font-bold ${
+                    isLowVision ? 'text-yellow-300' : 'text-slate-500'
                   }`}
-                  aria-hidden="true"
-                />
-
-                <div className="flex flex-col items-center gap-1">
-                  <span
-                    className={`text-sm font-bold ${
-                      isLowVision ? 'text-yellow-300' : 'text-slate-500'
-                    }`}
-                  >
-                    조회용 확인번호
-                  </span>
-                  <span
-                    className={`text-3xl sm:text-4xl font-extrabold tracking-widest font-mono ${
-                      isLowVision ? 'text-white' : 'text-slate-900'
-                    }`}
-                  >
-                    {completedPinLast4}
-                  </span>
-                  <span
-                    className={`text-xs ${
-                      isLowVision ? 'text-yellow-200' : 'text-slate-500'
-                    }`}
-                  >
-                    {completedPinAutoIssued
-                      ? '자동 발급 4자리'
-                      : '연락처 뒤 4자리'}
-                  </span>
-                </div>
+                >
+                  접수번호
+                </span>
+                <span
+                  className={`text-3xl sm:text-4xl font-extrabold tracking-wider font-mono ${
+                    isLowVision ? 'text-[#FACC15]' : 'text-[#1D4ED8]'
+                  }`}
+                >
+                  {completedReceiptNumber}
+                </span>
               </div>
 
               <h1
@@ -1241,6 +1376,16 @@ export function App() {
                 <br />
                 아래에서 출력된 서류를 챙겨주세요.
               </h1>
+
+              {completedHasLookupKey && (
+                <p
+                  className={`text-sm sm:text-base font-medium ${
+                    isLowVision ? 'text-yellow-200' : 'text-slate-600'
+                  }`}
+                >
+                  진행상태는 나중에 <strong>성명 + 생년월일 6자리 + 비밀번호 4자리</strong>로 한눈에 확인하실 수 있습니다.
+                </p>
+              )}
             </div>
 
             <div className="flex flex-col items-center gap-4 pt-2">
@@ -1273,9 +1418,28 @@ export function App() {
             </div>
           </section>
         )}
+
+        {/* ================= 내 민원 오버뷰 대시보드 (overview) ================= */}
+        {step === 'overview' && (
+          <MyComplaintsOverview
+            records={overviewRecords}
+            visionMode={visionMode}
+            inactivitySecondsLeft={inactivitySecondsLeft}
+            onExit={handleResetToIdle}
+            onAdvanceStep={handleAdvanceOverviewStep}
+            onReprint={handleReprintFromOverview}
+          />
+        )}
       </main>
 
-      {/* 숨김 모달: API 키 + 시연 예시 문장 + 텍스트 입력 + 최근 발급 접수번호 보기 */}
+      {/* 최초 진입 및 60초 자동 초기화 복귀 시 지원 기능 안내 모달 */}
+      <WelcomeGuideModal
+        isOpen={welcomeGuideOpen}
+        onClose={handleCloseWelcomeGuide}
+        visionMode={visionMode}
+      />
+
+      {/* 숨김 모달: API 키 + 보조금24 키 + 시연 예시 문장 + 텍스트 입력 */}
       <KioskDemoModal
         isOpen={demoModalOpen}
         onClose={() => setDemoModalOpen(false)}
@@ -1292,30 +1456,35 @@ export function App() {
         visionMode={visionMode}
       />
 
-      {/* 보안 조회 모달: 접수번호 + 확인번호 4자리 일치 시에만 1건 표시 */}
+      {/* 조회 로그인 모달: 성명 + 생년월일 6자리 + 비밀번호 4자리 (SHA-256) */}
       <StatusModal
         isOpen={statusModalOpen}
         onClose={() => setStatusModalOpen(false)}
-        visionMode={visionMode}
-      />
-
-      {/* 출력 직전 신청인 인적사항 입력 모달 (보안 처리: API 전송 및 저장 금지) */}
-      <ApplicantInfoModal
-        isOpen={applicantModalOpen}
-        onClose={() => setApplicantModalOpen(false)}
-        onConfirmPrint={(info) => executeSubmitAndPrint(info)}
-        onSkipHandwritePrint={() => executeSubmitAndPrint(EMPTY_APPLICANT_INFO)}
+        onAuthenticated={handleOverviewAuthenticated}
         onSpeak={(text) => speak(text, true)}
         visionMode={visionMode}
       />
 
-      {/* A4 인쇄/PDF 전용 공식 민원 신청서 (저시력 모드에서도 무조건 흰 배경+검은 글씨 출력) */}
+      {/* 출력 직전 신청인 인적사항 + 조회 비밀번호 입력 모달 */}
+      <ApplicantInfoModal
+        isOpen={applicantModalOpen}
+        onClose={() => setApplicantModalOpen(false)}
+        onConfirmPrint={(info) => {
+          void executeSubmitAndPrint(info);
+        }}
+        onSkipHandwritePrint={() => {
+          void executeSubmitAndPrint(EMPTY_APPLICANT_INFO);
+        }}
+        onSpeak={(text) => speak(text, true)}
+        visionMode={visionMode}
+      />
+
+      {/* A4 인쇄/PDF 전용 공식 민원 신청서 */}
       <PrintableOfficialForm
         document={printPayload.document}
         benefits={printPayload.benefits}
         requiredDocuments={printPayload.requiredDocuments}
         applicantInfo={printPayload.applicantInfo}
-        confirmationPin={printPayload.confirmationPin}
         benefitSource={printPayload.benefitSource}
       />
     </div>

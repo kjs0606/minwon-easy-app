@@ -25,9 +25,9 @@ import {
   hasEnvGov24ApiKey,
   saveGov24ApiKey,
 } from '../services/gov24Service';
-import { getLatestMinimalRecord, getStatusLabel } from '../utils/storage';
+import { getLatestUserComplaintRecord, getStatusLabel } from '../utils/storage';
 
-import type { MinimalComplaintRecord, VisionMode } from '../types/complaint';
+import type { UserComplaintRecord, VisionMode } from '../types/complaint';
 
 const PRIMARY_DEMO_UTTERANCES = [
   {
@@ -96,7 +96,7 @@ export function KioskDemoModal({
   const [manualText, setManualText] = useState('');
   const [showLatestReceipt, setShowLatestReceipt] = useState(false);
   const [latestRecord, setLatestRecord] =
-    useState<MinimalComplaintRecord | null>(null);
+    useState<UserComplaintRecord | null>(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -108,7 +108,7 @@ export function KioskDemoModal({
       setGov24Feedback(null);
       setManualText('');
       setShowLatestReceipt(false);
-      setLatestRecord(getLatestMinimalRecord());
+      setLatestRecord(getLatestUserComplaintRecord());
     }
   }, [isOpen]);
 
@@ -581,7 +581,7 @@ export function KioskDemoModal({
             <button
               type="button"
               onClick={() => {
-                setLatestRecord(getLatestMinimalRecord());
+                setLatestRecord(getLatestUserComplaintRecord());
                 setShowLatestReceipt((prev) => !prev);
               }}
               className={`inline-flex items-center gap-1.5 text-xs font-bold transition-colors cursor-pointer ${
@@ -593,8 +593,8 @@ export function KioskDemoModal({
               <FileSearch className="w-3.5 h-3.5" />
               <span>
                 {showLatestReceipt
-                  ? '시연용: 최근 발급된 접수번호 숨기기'
-                  : '시연용: 최근 발급된 접수번호 보기'}
+                  ? '시연용: 최근 접수 요약 숨기기'
+                  : '시연용: 최근 접수 요약 보기'}
               </span>
             </button>
 
@@ -619,24 +619,28 @@ export function KioskDemoModal({
                           {latestRecord.receiptId}
                         </strong>
                       </span>
-                      <span>
-                        확인번호(4자리):{' '}
-                        <strong
-                          className={`font-mono ${
-                            isLowVision ? 'text-[#FACC15]' : 'text-slate-900'
-                          }`}
-                        >
-                          {latestRecord.pinLast4}
-                        </strong>
+                      <span
+                        className={`font-mono text-[11px] ${
+                          isLowVision ? 'text-yellow-200' : 'text-slate-500'
+                        }`}
+                      >
+                        해시 키: {latestRecord.userKey.slice(0, 10)}…
                       </span>
                     </div>
                     <p
                       className={
-                        isLowVision ? 'text-yellow-200' : 'text-slate-500'
+                        isLowVision ? 'text-yellow-200' : 'text-slate-600'
                       }
                     >
-                      {latestRecord.category} · {latestRecord.department} ·{' '}
-                      {getStatusLabel(latestRecord.statusStep)}
+                      {latestRecord.title} ({latestRecord.department} ·{' '}
+                      {getStatusLabel(latestRecord.statusStep)})
+                    </p>
+                    <p
+                      className={`text-[11px] ${
+                        isLowVision ? 'text-yellow-200/80' : 'text-slate-400'
+                      }`}
+                    >
+                      ※ 성명·생년월일·비밀번호 원본은 저장되지 않으며 SHA-256 해시로만 보관됩니다.
                     </p>
                   </>
                 ) : (
@@ -645,7 +649,7 @@ export function KioskDemoModal({
                       isLowVision ? 'text-yellow-200' : 'text-slate-500'
                     }
                   >
-                    최근 발급된 접수번호가 없습니다.
+                    최근 접수된 민원 기록이 없습니다.
                   </p>
                 )}
               </div>

@@ -1,29 +1,32 @@
 export type ComplaintStatus =
   | '접수 완료'
-  | '담당 부서 배정'
-  | '현장 확인 및 처리 중'
+  | '부서 배정'
+  | '현장 확인/처리 중'
   | '처리 완료';
 
 export const COMPLAINT_STATUS_STEPS: ComplaintStatus[] = [
   '접수 완료',
-  '담당 부서 배정',
-  '현장 확인 및 처리 중',
+  '부서 배정',
+  '현장 확인/처리 중',
   '처리 완료',
 ];
 
 export type StatusStepNumber = 1 | 2 | 3 | 4;
 
 /**
- * localStorage에 저장되는 최소 상태 추적 레코드
- * (대화 내역, 민원 상세 본문, 성명, 주민등록번호, 전체 연락처 절대 저장 금지)
+ * localStorage에 저장되는 최소 민원 요약 레코드
+ * - 성명, 생년월일, 비밀번호, 주민등록번호, 연락처 원본은 절대 저장하지 않음
+ * - userKey는 SHA-256(성명 + 생년월일6자리 + 비밀번호4자리) 단방향 해시 문자열
  */
-export interface MinimalComplaintRecord {
+export interface UserComplaintRecord {
+  userKey: string;
   receiptId: string;
-  pinLast4: string;
   category: string;
+  title: string;
   department: string;
   createdAt: string;
   statusStep: StatusStepNumber;
+  benefitsSummary: string[];
 }
 
 export type BenefitEligibility = '높음' | '보통' | '확인필요';
@@ -97,12 +100,13 @@ export interface GeminiAnalysisResult {
 export type VisionMode = 'default' | 'presbyopia' | 'lowVision';
 
 /**
- * 인쇄 직전 일시적으로만 사용하는 신청인 인적사항
- * (절대 Gemini API 전송 및 localStorage 저장 금지, 인쇄 직후 즉시 초기화)
+ * 인쇄 및 조회용 단방향 해시 생성에만 일시적으로 사용하는 신청인 인적사항
+ * (절대 Gemini API 전송 및 localStorage 원본 저장 금지, 인쇄 직후 즉시 초기화)
  */
 export interface EphemeralApplicantInfo {
   name: string;
   rrnFront: string;
   rrnBack: string;
   phone: string;
+  lookupPin: string;
 }

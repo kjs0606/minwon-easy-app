@@ -36,6 +36,7 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   const ai = new GoogleGenAI({ apiKey });
+  let lastStatus = 404;
   for (const model of MODEL_CANDIDATES) {
     try {
       const response = await ai.models.generateContent({
@@ -50,11 +51,14 @@ export async function POST(request: Request): Promise<Response> {
       return Response.json({ text: response.text ?? '' });
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
-      if (isModelUnavailable(message)) continue;
+      if (isModelUnavailable(message)) {
+        lastStatus = (err as { status?: number }).status ?? lastStatus;
+        continue;
+      }
       console.error(message);
       const status = (err as { status?: number }).status;
       return fail(status ?? 502, 'Gemini request failed');
     }
   }
-  return fail(404, 'NOT_FOUND');
+  return fail(lastStatus, 'no Gemini model available');
 }

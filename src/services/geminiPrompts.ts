@@ -254,8 +254,9 @@ export type GeminiContents = Array<{
   parts: Array<{ text: string }>;
 }>;
 
+// 모델이 없거나(404) 일시적으로 혼잡하면(503) 다음 예비 모델로 넘어갑니다.
 export function isModelUnavailable(message: string): boolean {
-  return ['404', 'NOT_FOUND', 'no longer available', 'not found'].some((s) =>
+  return ['404', 'NOT_FOUND', 'no longer available', 'not found', '503', 'UNAVAILABLE', 'high demand'].some((s) =>
     message.includes(s),
   );
 }

@@ -11,7 +11,6 @@ interface PrintableOfficialFormProps {
   benefits: BenefitItem[];
   requiredDocuments?: RequiredDocumentGuide[];
   applicantInfo?: EphemeralApplicantInfo | null;
-  confirmationPin?: string;
   benefitSource?: BenefitDataSource;
 }
 
@@ -20,7 +19,6 @@ export function PrintableOfficialForm({
   benefits,
   requiredDocuments = [],
   applicantInfo,
-  confirmationPin,
   benefitSource = 'local',
 }: PrintableOfficialFormProps) {
   if (!document) return null;
@@ -81,16 +79,6 @@ export function PrintableOfficialForm({
                   {document.department || '담당 부서 배정 예정'}
                 </td>
               </tr>
-              {confirmationPin && (
-                <tr>
-                  <th className="border border-black bg-neutral-100 px-2.5 py-1.5 text-left font-bold">
-                    확인번호
-                  </th>
-                  <td className="border border-black px-2.5 py-1.5 font-mono font-bold">
-                    {confirmationPin} (진행상태 조회용)
-                  </td>
-                </tr>
-              )}
             </tbody>
           </table>
         </div>
