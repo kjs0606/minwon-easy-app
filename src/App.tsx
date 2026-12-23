@@ -969,7 +969,7 @@ export function App() {
                     isLowVision ? 'text-white' : 'text-slate-500'
                   }`}
                 >
-                  원하시는 민원을 누르면 음성 없이 바로 안내해 드립니다
+                  원하시는 민원을 누르면 바로 안내해 드립니다
                 </p>
               </div>
 
