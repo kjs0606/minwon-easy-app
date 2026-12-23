@@ -9,8 +9,7 @@ export async function GET(request: Request): Promise<Response> {
     return Response.json({ error: 'not found' }, { status: 404 });
   }
 
-  const userKey = request.headers.get('x-gov24-key');
-  let key = (userKey ? decodeURIComponent(userKey) : process.env.GOV24_API_KEY ?? '').trim();
+  let key = (process.env.GOV24_API_KEY ?? '').trim();
   if (!key) {
     return Response.json({ error: 'GOV24_API_KEY is not configured' }, { status: 503 });
   }

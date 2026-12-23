@@ -6,7 +6,13 @@ import {
 } from '../types/complaint';
 
 const OVERVIEW_STORAGE_KEY = 'minwon_easy_overview_v3';
-const LEGACY_KEYS = ['minwon_easy_complaints_v1', 'minwon_easy_status_v2'];
+const LEGACY_KEYS = [
+  'minwon_easy_complaints_v1',
+  'minwon_easy_status_v2',
+  // 예전 설정 창에서 저장한 API 키
+  'minwon_easy_custom_api_key',
+  'minwon_easy_custom_gov24_api_key',
+];
 
 export function formatKoreanDateTime(date: Date = new Date()): string {
   return new Intl.DateTimeFormat('ko-KR', {

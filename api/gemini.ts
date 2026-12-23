@@ -57,6 +57,10 @@ export async function POST(request: Request): Promise<Response> {
       }
       console.error(message);
       const status = (err as { status?: number }).status;
+      // 서버 키 문제는 사용자가 고칠 수 없으므로 '설정 오류'(503)로 알립니다.
+      if (status === 401 || status === 403 || /API_KEY_INVALID|API key not valid/.test(message)) {
+        return fail(503, 'server key rejected');
+      }
       return fail(status ?? 502, 'Gemini request failed');
     }
   }

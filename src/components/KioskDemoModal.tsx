@@ -1,30 +1,10 @@
 import { useEffect, useState } from 'react';
 import {
-  CheckCircle2,
-  Database,
-  Eye,
-  EyeOff,
   FileSearch,
-  KeyRound,
   Send,
   Sparkles,
-  Trash2,
   X,
 } from 'lucide-react';
-import {
-  clearCustomApiKey,
-  getApiKeySource,
-  getStoredCustomApiKey,
-  hasEnvApiKey,
-  saveCustomApiKey,
-} from '../services/geminiService';
-import {
-  clearGov24ApiKey,
-  getGov24ApiKeySource,
-  getStoredGov24ApiKey,
-  hasEnvGov24ApiKey,
-  saveGov24ApiKey,
-} from '../services/gov24Service';
 import { getLatestUserComplaintRecord, getStatusLabel } from '../utils/storage';
 
 import type { UserComplaintRecord, VisionMode } from '../types/complaint';
@@ -70,7 +50,6 @@ const EXTRA_DEMO_UTTERANCES = [
 interface KioskDemoModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onApiKeySaved: () => void;
   onSendDemoText: (text: string) => void;
   canForceSummarize: boolean;
   onForceSummarize: () => void;
@@ -80,19 +59,12 @@ interface KioskDemoModalProps {
 export function KioskDemoModal({
   isOpen,
   onClose,
-  onApiKeySaved,
   onSendDemoText,
   canForceSummarize,
   onForceSummarize,
   visionMode,
 }: KioskDemoModalProps) {
   const isLowVision = visionMode === 'lowVision';
-  const [apiKeyInput, setApiKeyInput] = useState('');
-  const [showKey, setShowKey] = useState(false);
-  const [keyFeedback, setKeyFeedback] = useState<string | null>(null);
-  const [gov24KeyInput, setGov24KeyInput] = useState('');
-  const [showGov24Key, setShowGov24Key] = useState(false);
-  const [gov24Feedback, setGov24Feedback] = useState<string | null>(null);
   const [manualText, setManualText] = useState('');
   const [showLatestReceipt, setShowLatestReceipt] = useState(false);
   const [latestRecord, setLatestRecord] =
@@ -100,12 +72,6 @@ export function KioskDemoModal({
 
   useEffect(() => {
     if (isOpen) {
-      setApiKeyInput(getStoredCustomApiKey());
-      setShowKey(false);
-      setKeyFeedback(null);
-      setGov24KeyInput(getStoredGov24ApiKey());
-      setShowGov24Key(false);
-      setGov24Feedback(null);
       setManualText('');
       setShowLatestReceipt(false);
       setLatestRecord(getLatestUserComplaintRecord());
@@ -113,55 +79,6 @@ export function KioskDemoModal({
   }, [isOpen]);
 
   if (!isOpen) return null;
-
-  const source = getApiKeySource();
-  const envAvailable = hasEnvApiKey();
-  const gov24Source = getGov24ApiKeySource();
-  const gov24EnvAvailable = hasEnvGov24ApiKey();
-
-  const handleSaveKey = (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = apiKeyInput.trim();
-    if (!trimmed) {
-      setKeyFeedback('API 키를 입력해 주세요.');
-      return;
-    }
-    saveCustomApiKey(trimmed);
-    onApiKeySaved();
-    setKeyFeedback('API 키가 저장되었습니다.');
-  };
-
-  const handleClearKey = () => {
-    clearCustomApiKey();
-    setApiKeyInput('');
-    onApiKeySaved();
-    setKeyFeedback(
-      envAvailable
-        ? '서버에 설정된 키로 전환했습니다.'
-        : '저장된 API 키를 삭제했습니다.',
-    );
-  };
-
-  const handleSaveGov24Key = (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = gov24KeyInput.trim();
-    if (!trimmed) {
-      setGov24Feedback('보조금24 Decoding 키를 입력해 주세요.');
-      return;
-    }
-    saveGov24ApiKey(trimmed);
-    setGov24Feedback('보조금24 API 키가 저장되었습니다.');
-  };
-
-  const handleClearGov24Key = () => {
-    clearGov24ApiKey();
-    setGov24KeyInput('');
-    setGov24Feedback(
-      gov24EnvAvailable
-        ? '서버에 설정된 키로 전환했습니다.'
-        : '키를 삭제했습니다. (기본 안내 데이터로 자동 폴백)',
-    );
-  };
 
   const handleManualSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -212,7 +129,7 @@ export function KioskDemoModal({
                 isLowVision ? 'text-white' : 'text-slate-500'
               }`}
             >
-              API 키 관리 · 예시 문장 시연 · 텍스트 직접 입력
+              예시 문장 시연 · 텍스트 직접 입력
             </p>
           </div>
           <button
@@ -342,234 +259,6 @@ export function KioskDemoModal({
                 현재 대화 내용으로 바로 요약 화면(3단계)으로 넘어가기 →
               </button>
             )}
-          </section>
-
-          {/* 3. Gemini API 키 설정 */}
-          <section
-            className={`space-y-3 pt-5 border-t ${
-              isLowVision ? 'border-yellow-400/40' : 'border-slate-100'
-            }`}
-          >
-            <div className="flex items-center justify-between">
-              <div
-                className={`flex items-center gap-1.5 text-sm font-extrabold ${
-                  isLowVision ? 'text-[#FACC15]' : 'text-slate-900'
-                }`}
-              >
-                <KeyRound
-                  className={`w-4 h-4 ${
-                    isLowVision ? 'text-[#FACC15]' : 'text-[#1D4ED8]'
-                  }`}
-                />
-                <span>Google Gemini API 키 설정</span>
-              </div>
-              <span
-                className={`text-xs font-semibold ${
-                  isLowVision ? 'text-yellow-200' : 'text-slate-500'
-                }`}
-              >
-                {source === 'custom' && '직접 입력 키 사용 중'}
-                {source === 'env' && '환경변수 키 사용 중'}
-                {source === 'none' && '미설정'}
-              </span>
-            </div>
-
-            <form onSubmit={handleSaveKey} className="space-y-3">
-              <div className="relative">
-                <input
-                  type={showKey ? 'text' : 'password'}
-                  value={apiKeyInput}
-                  onChange={(e) => {
-                    setApiKeyInput(e.target.value);
-                    setKeyFeedback(null);
-                  }}
-                  placeholder="AIzaSy..."
-                  autoComplete="off"
-                  className={`w-full rounded-xl px-3.5 py-2.5 pr-11 text-sm outline-none ${
-                    isLowVision
-                      ? 'bg-black border-2 border-yellow-400 text-white placeholder:text-slate-300'
-                      : 'border border-slate-300 focus:border-[#1D4ED8] focus:ring-2 focus:ring-blue-100 text-slate-900'
-                  }`}
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowKey((prev) => !prev)}
-                  className={`absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer ${
-                    isLowVision
-                      ? 'text-[#FACC15] hover:text-yellow-300'
-                      : 'text-slate-400 hover:text-slate-700'
-                  }`}
-                  aria-label={showKey ? '키 숨기기' : '키 보기'}
-                >
-                  {showKey ? (
-                    <EyeOff className="w-4 h-4" />
-                  ) : (
-                    <Eye className="w-4 h-4" />
-                  )}
-                </button>
-              </div>
-
-              {keyFeedback && (
-                <div
-                  className={`flex items-center gap-1.5 text-xs font-bold ${
-                    isLowVision ? 'text-[#FACC15]' : 'text-[#1D4ED8]'
-                  }`}
-                >
-                  <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  <span>{keyFeedback}</span>
-                </div>
-              )}
-
-              <div className="flex items-center justify-between gap-2">
-                {source === 'custom' ? (
-                  <button
-                    type="button"
-                    onClick={handleClearKey}
-                    className={`inline-flex items-center gap-1 text-xs font-semibold cursor-pointer ${
-                      isLowVision
-                        ? 'text-yellow-200 hover:text-[#FACC15]'
-                        : 'text-slate-500 hover:text-slate-800'
-                    }`}
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    입력 키 삭제
-                  </button>
-                ) : (
-                  <span
-                    className={`text-[11px] ${
-                      isLowVision ? 'text-yellow-200/80' : 'text-slate-400'
-                    }`}
-                  >
-                    모델: gemini-3.5-flash-lite (자동 폴백)
-                  </span>
-                )}
-
-                <button
-                  type="submit"
-                  className={`px-4 py-2 rounded-xl text-xs font-extrabold transition-colors cursor-pointer ${
-                    isLowVision
-                      ? 'bg-[#FACC15] hover:bg-yellow-300 text-black'
-                      : 'bg-[#1D4ED8] hover:bg-[#1E40AF] text-white'
-                  }`}
-                >
-                  API 키 저장
-                </button>
-              </div>
-            </form>
-          </section>
-
-          {/* 3-2. 행정안전부 보조금24 Open API 키 설정 (Decoding 키) */}
-          <section
-            className={`space-y-3 pt-5 border-t ${
-              isLowVision ? 'border-yellow-400/40' : 'border-slate-100'
-            }`}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div
-                className={`flex items-center gap-1.5 text-sm font-extrabold ${
-                  isLowVision ? 'text-[#FACC15]' : 'text-slate-900'
-                }`}
-              >
-                <Database
-                  className={`w-4 h-4 ${
-                    isLowVision ? 'text-[#FACC15]' : 'text-[#1D4ED8]'
-                  }`}
-                />
-                <span>보조금24 API 키 (Decoding 키)</span>
-              </div>
-              <span
-                className={`text-xs font-semibold ${
-                  isLowVision ? 'text-yellow-200' : 'text-slate-500'
-                }`}
-              >
-                {gov24Source === 'custom' && '직접 입력 키 사용 중'}
-                {gov24Source === 'env' && '환경변수 키 사용 중'}
-                {gov24Source === 'none' && '미설정 (기본 데이터 폴백)'}
-              </span>
-            </div>
-
-            <form onSubmit={handleSaveGov24Key} className="space-y-3">
-              <div className="relative">
-                <input
-                  type={showGov24Key ? 'text' : 'password'}
-                  value={gov24KeyInput}
-                  onChange={(e) => {
-                    setGov24KeyInput(e.target.value);
-                    setGov24Feedback(null);
-                  }}
-                  placeholder="공공데이터포털 보조금24 일반 인증키 (Decoding)"
-                  autoComplete="off"
-                  className={`w-full rounded-xl px-3.5 py-2.5 pr-11 text-sm outline-none ${
-                    isLowVision
-                      ? 'bg-black border-2 border-yellow-400 text-white placeholder:text-slate-300'
-                      : 'border border-slate-300 focus:border-[#1D4ED8] focus:ring-2 focus:ring-blue-100 text-slate-900'
-                  }`}
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowGov24Key((prev) => !prev)}
-                  className={`absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer ${
-                    isLowVision
-                      ? 'text-[#FACC15] hover:text-yellow-300'
-                      : 'text-slate-400 hover:text-slate-700'
-                  }`}
-                  aria-label={showGov24Key ? '보조금24 키 숨기기' : '보조금24 키 보기'}
-                >
-                  {showGov24Key ? (
-                    <EyeOff className="w-4 h-4" />
-                  ) : (
-                    <Eye className="w-4 h-4" />
-                  )}
-                </button>
-              </div>
-
-              {gov24Feedback && (
-                <div
-                  className={`flex items-center gap-1.5 text-xs font-bold ${
-                    isLowVision ? 'text-[#FACC15]' : 'text-[#1D4ED8]'
-                  }`}
-                >
-                  <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  <span>{gov24Feedback}</span>
-                </div>
-              )}
-
-              <div className="flex items-center justify-between gap-2">
-                {gov24Source === 'custom' ? (
-                  <button
-                    type="button"
-                    onClick={handleClearGov24Key}
-                    className={`inline-flex items-center gap-1 text-xs font-semibold cursor-pointer ${
-                      isLowVision
-                        ? 'text-yellow-200 hover:text-[#FACC15]'
-                        : 'text-slate-500 hover:text-slate-800'
-                    }`}
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    입력 키 삭제
-                  </button>
-                ) : (
-                  <span
-                    className={`text-[11px] ${
-                      isLowVision ? 'text-yellow-200/80' : 'text-slate-400'
-                    }`}
-                  >
-                    미입력·4초 타임아웃 시 기본 데이터로 자동 전환
-                  </span>
-                )}
-
-                <button
-                  type="submit"
-                  className={`px-4 py-2 rounded-xl text-xs font-extrabold transition-colors cursor-pointer ${
-                    isLowVision
-                      ? 'bg-[#FACC15] hover:bg-yellow-300 text-black'
-                      : 'bg-[#1D4ED8] hover:bg-[#1E40AF] text-white'
-                  }`}
-                >
-                  보조금24 키 저장
-                </button>
-              </div>
-            </form>
           </section>
 
           {/* 4. 시연용: 최근 발급된 접수번호 보기 (메인 화면 비노출, 숨김 설정 전용) */}

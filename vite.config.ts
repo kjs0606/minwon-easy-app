@@ -8,8 +8,10 @@ function devApi(): Plugin {
     name: 'dev-api',
     configureServer(server) {
       const env = loadEnv(server.config.mode, server.config.root, '');
-      process.env.GEMINI_API_KEY ??= env.GEMINI_API_KEY;
-      process.env.GOV24_API_KEY ??= env.GOV24_API_KEY;
+      // 값이 없을 때 대입하면 문자열 "undefined"가 들어가므로 있는 값만 옮깁니다.
+      for (const name of ['GEMINI_API_KEY', 'GOV24_API_KEY']) {
+        if (env[name]) process.env[name] ||= env[name];
+      }
 
       server.middlewares.use(async (req, res, next) => {
         const url = new URL(req.url ?? '/', 'http://localhost');

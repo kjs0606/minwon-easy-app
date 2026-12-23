@@ -24,8 +24,7 @@ import {
 import { useSpeech } from './hooks/useSpeech';
 import {
   analyzeComplaintConversation,
-  ApiKeyMissingError,
-  isAiAvailable,
+  AiNotConfiguredError,
   isSubstantiveUtterance,
 } from './services/geminiService';
 import {
@@ -136,9 +135,6 @@ export function App() {
   const [demoModalOpen, setDemoModalOpen] = useState(false);
   const [statusModalOpen, setStatusModalOpen] = useState(false);
   const [applicantModalOpen, setApplicantModalOpen] = useState(false);
-  const [hasApiKey, setHasApiKey] = useState<boolean>(() =>
-    Boolean(isAiAvailable()),
-  );
 
   // 대화 및 분석 상태 (자막형 UI)
   const [conversation, setConversation] = useState<ChatMessage[]>([]);
@@ -150,7 +146,6 @@ export function App() {
   const [aiQuickReplies, setAiQuickReplies] = useState<string[]>([]);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
-  const [needsApiKeyError, setNeedsApiKeyError] = useState(false);
 
   // 3단계(요약) & 4단계(완료) 데이터
   const [draftDocument, setDraftDocument] = useState<ComplaintDocument | null>(
@@ -227,14 +222,6 @@ export function App() {
     }
   }, [visionMode]);
 
-  const refreshApiKeyState = useCallback(() => {
-    const valid = Boolean(isAiAvailable());
-    setHasApiKey(valid);
-    if (valid) {
-      setNeedsApiKeyError(false);
-    }
-  }, []);
-
   const speakRef = useRef<(text: string, force?: boolean) => void>(() => {});
   const stopSpeakingRef = useRef<() => void>(() => {});
   const stopListeningRef = useRef<() => void>(() => {});
@@ -251,7 +238,6 @@ export function App() {
 
       setStep('listening');
       setErrorText(null);
-      setNeedsApiKeyError(false);
 
       const nextHistory: ChatMessage[] = trimmed
         ? [
@@ -332,12 +318,9 @@ export function App() {
           speakRef.current(result.assistantReply, true);
         }
       } catch (err: unknown) {
-        if (err instanceof ApiKeyMissingError) {
-          setNeedsApiKeyError(true);
-          const msg =
-            'API 키가 설정되지 않았습니다. 우측 상단 설정에서 키를 입력해 주세요.';
-          setErrorText(msg);
-          setCurrentSubtitle(msg);
+        if (err instanceof AiNotConfiguredError) {
+          setErrorText(err.message);
+          setCurrentSubtitle(err.message);
         } else {
           const msg =
             err instanceof Error
@@ -409,7 +392,6 @@ export function App() {
       setActiveQuickCard(null);
       setAiQuickReplies([]);
       setErrorText(null);
-      setNeedsApiKeyError(false);
       setDraftDocument(null);
       setDraftCategory('일반민원');
       setRequiredDocuments([]);
@@ -516,7 +498,6 @@ export function App() {
   const handleStartFromIdle = () => {
     clearMicError();
     setErrorText(null);
-    setNeedsApiKeyError(false);
     setActiveQuickCard(null);
     setAiQuickReplies([]);
     setCurrentSubtitle('편하게 말씀해 주세요.');
@@ -530,7 +511,6 @@ export function App() {
     stopSpeaking();
     clearMicError();
     setErrorText(null);
-    setNeedsApiKeyError(false);
 
     const initialHistory: ChatMessage[] = [
       {
@@ -874,18 +854,10 @@ export function App() {
                 ? 'text-yellow-400/80 hover:text-yellow-300'
                 : 'text-slate-300 hover:text-slate-500'
             }`}
-            aria-label="시연 및 API 키 설정 열기"
-            title="시연 및 API 키 설정"
+            aria-label="시연 설정 열기"
+            title="시연 설정"
           >
             <Settings className="w-[20px] h-[20px]" />
-            {!hasApiKey && (
-              <span
-                className={`absolute top-[6px] right-[6px] w-[7px] h-[7px] rounded-full ${
-                  isLowVision ? 'bg-[#FACC15]' : 'bg-[#1D4ED8]/60'
-                }`}
-                aria-hidden="true"
-              />
-            )}
           </button>
         </div>
       </header>
@@ -1090,7 +1062,7 @@ export function App() {
                 />
               )}
 
-              {step2QuickChoices.length > 0 && !needsApiKeyError && (
+              {step2QuickChoices.length > 0 && (
                 <div className="w-full max-w-2xl flex flex-col gap-3 pt-2">
                   {step2QuickChoices.map((choice, idx) => (
                     <button
@@ -1114,19 +1086,6 @@ export function App() {
                 </div>
               )}
 
-              {needsApiKeyError && (
-                <button
-                  type="button"
-                  onClick={() => setDemoModalOpen(true)}
-                  className={`mt-2 px-6 py-3.5 rounded-2xl text-base font-extrabold transition-colors cursor-pointer ${
-                    isLowVision
-                      ? 'bg-[#FACC15] text-black hover:bg-yellow-300'
-                      : 'bg-[#1D4ED8] hover:bg-[#1E40AF] text-white'
-                  }`}
-                >
-                  API 키 설정 열기
-                </button>
-              )}
             </div>
 
             <div className="w-full relative flex items-center justify-center pt-6">
@@ -1439,11 +1398,10 @@ export function App() {
         visionMode={visionMode}
       />
 
-      {/* 숨김 모달: API 키 + 보조금24 키 + 시연 예시 문장 + 텍스트 입력 */}
+      {/* 숨김 모달: 시연 예시 문장 + 텍스트 입력 */}
       <KioskDemoModal
         isOpen={demoModalOpen}
         onClose={() => setDemoModalOpen(false)}
-        onApiKeySaved={refreshApiKeyState}
         onSendDemoText={(text) => {
           setActiveQuickCard(null);
           void handleUtterance(text);

@@ -9,7 +9,6 @@ import type {
   RequiredDocumentGuide,
 } from '../types/complaint';
 
-const CUSTOM_GOV24_KEY_STORAGE_KEY = 'minwon_easy_custom_gov24_api_key';
 const GOV24_PROXY_BASE = '/api/gov24';
 const GOV24_TIMEOUT_MS = 4000;
 
@@ -66,37 +65,6 @@ export interface Gov24LookupResult {
   matchedLocalCatalog?: CoreComplaintCatalogItem;
 }
 
-export function hasEnvGov24ApiKey(): boolean {
-  return serverKeys.gov24;
-}
-
-export function getStoredGov24ApiKey(): string {
-  try {
-    return localStorage.getItem(CUSTOM_GOV24_KEY_STORAGE_KEY)?.trim() ?? '';
-  } catch {
-    return '';
-  }
-}
-
-export function saveGov24ApiKey(key: string): void {
-  const trimmed = key.trim();
-  if (!trimmed) {
-    clearGov24ApiKey();
-    return;
-  }
-  localStorage.setItem(CUSTOM_GOV24_KEY_STORAGE_KEY, trimmed);
-}
-
-export function clearGov24ApiKey(): void {
-  localStorage.removeItem(CUSTOM_GOV24_KEY_STORAGE_KEY);
-}
-
-export function getGov24ApiKeySource(): 'custom' | 'env' | 'none' {
-  if (getStoredGov24ApiKey()) return 'custom';
-  if (hasEnvGov24ApiKey()) return 'env';
-  return 'none';
-}
-
 function cleanText(value?: string): string {
   if (!value) return '';
   return value.replace(/\r\n/g, '\n').replace(/[ \t]+/g, ' ').trim();
@@ -126,14 +94,9 @@ async function fetchJsonWithSignal<T>(
   url: string,
   signal: AbortSignal,
 ): Promise<Gov24ApiResponse<T> | null> {
-  // 직접 입력한 키만 헤더로 전달합니다. 없으면 서버에 보관된 키를 씁니다.
-  const customKey = getStoredGov24ApiKey();
   const res = await fetch(url, {
     method: 'GET',
-    headers: {
-      Accept: 'application/json',
-      ...(customKey && { 'x-gov24-key': encodeURIComponent(customKey) }),
-    },
+    headers: { Accept: 'application/json' },
     signal,
   });
   if (!res.ok) return null;
@@ -272,8 +235,7 @@ export async function fetchGov24ServicesWithFallback(
     ),
   ).slice(0, 2);
 
-  const hasKey = Boolean(getStoredGov24ApiKey()) || serverKeys.gov24;
-  if (!hasKey || keywords.length === 0) {
+  if (!serverKeys.gov24 || keywords.length === 0) {
     return buildLocalFallback(keywords, fallbackText, departmentHint);
   }
 
