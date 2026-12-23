@@ -1,0 +1,148 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-sans: 'Noto Sans KR', 'Malgun Gothic', 'Apple SD Gothic Neo', system-ui, -apple-system, sans-serif;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    font-size: 16px;
+    scroll-behavior: smooth;
+  }
+
+  /* 노안 모드: 약 1.3배 확대 + 넉넉한 행간·자간 + 본문 굵기 강화 */
+  html.vision-presbyopia {
+    font-size: 20.8px;
+  }
+
+  html.vision-presbyopia body {
+    line-height: 1.75;
+    letter-spacing: 0.025em;
+    font-weight: 500;
+  }
+
+  /* 저시력 고대비 모드: 약 1.6배 초대형 확대 + 순수 검정 배경 + 고대비 텍스트 */
+  html.vision-low-vision {
+    font-size: 25.6px;
+  }
+
+  html.vision-low-vision body {
+    background-color: #000000;
+    color: #ffffff;
+    line-height: 1.7;
+    letter-spacing: 0.03em;
+    font-weight: 600;
+  }
+
+  body {
+    margin: 0;
+    background-color: #f8fafc;
+    color: #0f172a;
+    word-break: keep-all;
+  }
+}
+
+/* 부드러운 키오스크 마이크 파동 애니메이션 */
+@keyframes mic-ripple {
+  0% {
+    transform: scale(1);
+    opacity: 0.45;
+  }
+  100% {
+    transform: scale(1.52);
+    opacity: 0;
+  }
+}
+
+@keyframes sound-wave {
+  0%, 100% {
+    transform: scaleY(0.32);
+    opacity: 0.55;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+.animate-mic-ripple {
+  animation: mic-ripple 1.8s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+}
+
+.animate-sound-bar {
+  animation: sound-wave 0.9s ease-in-out infinite;
+}
+
+/* 신분증 가이드 프레임 내부 핸즈프리 스캔 라인 애니메이션 */
+@keyframes id-scan-line {
+  0%, 100% {
+    top: 8%;
+    opacity: 0.75;
+  }
+  50% {
+    top: 88%;
+    opacity: 1;
+  }
+}
+
+.animate-id-scan-line {
+  animation: id-scan-line 2.2s ease-in-out infinite;
+}
+
+/* 인쇄 전용 스타일 (@media print) - 저시력 고대비 모드에서도 무조건 흰 배경 + 검은 글씨 A4 출력 */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm 14mm;
+  }
+
+  html,
+  html.vision-default,
+  html.vision-presbyopia,
+  html.vision-low-vision {
+    font-size: 13px !important;
+    background: #ffffff !important;
+    background-color: #ffffff !important;
+    color: #000000 !important;
+    letter-spacing: normal !important;
+    line-height: 1.5 !important;
+  }
+
+  body,
+  html.vision-low-vision body,
+  html.vision-presbyopia body {
+    background: #ffffff !important;
+    background-color: #ffffff !important;
+    color: #000000 !important;
+    font-weight: 400 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .print-only-form {
+    display: block !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    border: none !important;
+    background: #ffffff !important;
+    background-color: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  .print-only-form * {
+    color: #000000 !important;
+    border-color: #000000 !important;
+  }
+
+  .print-only-form th {
+    background-color: #f3f4f6 !important;
+  }
+
+  .print-avoid-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}

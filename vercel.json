@@ -1,0 +1,5 @@
+{
+  "rewrites": [
+    { "source": "/api/gov24/:endpoint", "destination": "/api/gov24?endpoint=:endpoint" }
+  ]
+}
